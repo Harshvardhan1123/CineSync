@@ -2,6 +2,8 @@
 
 Watch a movie from your own hard drive with friends, in perfect sync. The host opens a room and picks a local file; everyone else preloads it directly from the host over WebRTC, then watches in lockstep with a video call, chat, reactions, and playback requests beside the movie.
 
+**Live:** <https://cinesync.harshvardhan0.in>
+
 - **Host-led playback** — only the host can play, pause, or seek. Everyone else follows frame-accurately.
 - **Original quality, no waiting** — the file streams peer-to-peer, not uploaded or re-encoded. Playback starts after the opening packets arrive; the rest keeps caching in the background while you watch.
 - **Manual resync** — if one device drifts or gets stuck, its Sync button snaps that player back to the host's live position.

@@ -6,6 +6,18 @@ server — they go browser-to-browser over WebRTC. You need a host that supports
 **long-lived Node.js processes and WebSockets**, plus **HTTPS** (browsers only
 allow camera/mic on secure origins).
 
+## Current deployment
+
+| Item | Value |
+| --- | --- |
+| Public URL | <https://cinesync.harshvardhan0.in> |
+| Render service | `cinesync` (`srv-dccfr3e8bjmc73ffajn0`, Singapore, free) |
+| Render origin | <https://cinesync-1kji.onrender.com> |
+| DNS | `CNAME cinesync → cinesync-1kji.onrender.com` |
+| Health check | `GET /api/health` |
+
+The apex `harshvardhan0.in` and `www` stay with the existing EC2 site.
+
 > Current DNS: `harshvardhan0.in` points at `35.168.28.108` (a parked AWS IP
 > with ports 80/443 closed). That record must be replaced with the host you
 > choose below.
@@ -25,23 +37,23 @@ already contains [`render.yaml`](./render.yaml), so this is a Blueprint deploy.
    - health check: `/api/health`
 4. Wait for the first deploy, then open the `*.onrender.com` URL. The room UI
    should load and `/api/health` should return `{"ok":true,...}`.
-5. In Render → the service → **Settings → Custom Domains**, add:
-   - `harshvardhan0.in`
-   - `www.harshvardhan0.in`
-6. Render shows the DNS records to create. In **Hostinger → Domains →
-   harshvardhan0.in → DNS / Nameservers → Manage DNS**, delete the old parked
-   `A` record for `@` (`35.168.28.108`) and add:
+5. In Render → the service → **Settings → Custom Domains**, add the subdomain:
+   - `cinesync.harshvardhan0.in`
+6. Render shows the DNS record to create. In **Hostinger → Domains →
+   harshvardhan0.in → DNS / Nameservers → Manage DNS**, add:
 
    | Type | Name | Value |
    | --- | --- | --- |
-   | `A` | `@` | `216.24.57.1` (the apex IP Render shows) |
-   | `CNAME` | `www` | `<your-service>.onrender.com` |
+   | `CNAME` | `cinesync` | `<your-service>.onrender.com` |
 
-   Use exactly the values Render displays — they can change. Remove conflicting
-   `A`/`AAAA`/`CNAME` records for `@` and `www`.
-7. Wait for DNS propagation (minutes, sometimes longer). Render issues a free
-   Let's Encrypt certificate automatically. `https://harshvardhan0.in` is then
-   live.
+   Use exactly the value Render displays — it can change. An explicit
+   `cinesync` record overrides the parked wildcard, so the apex `@` and `www`
+   records (the existing EC2 site) are untouched.
+7. Wait for DNS propagation (minutes, sometimes longer). Render issues the TLS
+   certificate automatically. `https://cinesync.harshvardhan0.in` is then live.
+
+To serve the apex domain instead, add `harshvardhan0.in` + `www` in Render and
+use the apex `A` record Render provides, moving those records away from EC2.
 
 **Free-plan caveats**
 
