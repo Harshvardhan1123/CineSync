@@ -1,8 +1,10 @@
 # CineSync
 
-Watch a movie from your own hard drive with friends, in perfect sync. The host opens a room and picks a local file; everyone else preloads it directly from the host over WebRTC, then watches in lockstep with a video call, chat, reactions, and playback requests beside the movie.
+> Watch movies together, in perfect sync — peer-to-peer, no uploads, no re-encoding.
 
-**Live:** <https://cinesync.harshvardhan0.in>
+**Live app: <https://cinesync.harshvardhan0.in>**
+
+Watch a movie from your own hard drive with friends, in perfect sync. The host opens a room and picks a local file; everyone else preloads it directly from the host over WebRTC, then watches in lockstep with a video call, chat, reactions, and playback requests beside the movie.
 
 - **Host-led playback** — only the host can play, pause, or seek. Everyone else follows frame-accurately.
 - **Original quality, no waiting** — the file streams peer-to-peer, not uploaded or re-encoded. Playback starts after the opening packets arrive; the rest keeps caching in the background while you watch.
@@ -52,7 +54,28 @@ VITE_ICE_SERVERS=[{"urls":"stun:stun.l.google.com:19302"},{"urls":"turn:turn.exa
 
 For LAN or internet testing, a tunnel with HTTPS is the quickest path (Cloudflare Tunnel, ngrok, Caddy, etc.). Reverse-proxy WebSocket upgrades for `/socket.io`.
 
-To deploy on a domain (Render, a VPS with Caddy, or Docker), follow [`DEPLOY.md`](./DEPLOY.md). The repo includes a Render blueprint (`render.yaml`), a `Dockerfile`, and systemd/Caddy examples for a VPS.
+## Deployment
+
+CineSync is live at **[cinesync.harshvardhan0.in](https://cinesync.harshvardhan0.in)**.
+
+| | |
+| --- | --- |
+| App | <https://cinesync.harshvardhan0.in> |
+| Hosting | Render — Node web service (Singapore, free plan) |
+| Signaling origin | <https://cinesync-1kji.onrender.com> |
+| DNS | `CNAME cinesync → cinesync-1kji.onrender.com` |
+| Health check | `GET /api/health` |
+
+The apex `harshvardhan0.in` and `www` serve a separate site, so CineSync lives on the `cinesync` subdomain. It is one Node process: the built client and the Socket.IO signaling server share the same port, and movie bytes never touch the server.
+
+Full instructions for Render, a VPS with Caddy, or Docker are in [`DEPLOY.md`](./DEPLOY.md); the repo includes a Render blueprint (`render.yaml`), a multi-stage `Dockerfile`, and systemd/Caddy examples.
+
+## Tech stack
+
+- **Client:** React 18 + TypeScript + Vite + Tailwind CSS
+- **Server:** Node.js + Express + Socket.IO (rooms, chat, playback requests, signaling)
+- **Media:** WebRTC mesh calls; WebRTC data channels for the peer-to-peer movie transfer
+- **Streaming:** Origin Private File System cache + a byte-range service worker for play-while-caching
 
 ## How it works
 
