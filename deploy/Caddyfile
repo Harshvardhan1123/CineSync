@@ -1,0 +1,17 @@
+# CineSync — Caddy reverse proxy with automatic HTTPS.
+# Replace the domain if you use a different one.
+harshvardhan0.in, www.harshvardhan0.in {
+	encode zstd gzip
+
+	# Socket.IO needs the WebSocket upgrade and no buffering.
+	reverse_proxy 127.0.0.1:3001 {
+		flush_interval -1
+	}
+
+	header {
+		# The movie never leaves the browsers, but these are still sensible.
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+}

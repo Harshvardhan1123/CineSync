@@ -1,0 +1,21 @@
+[Unit]
+Description=CineSync watch-party server
+After=network.target
+
+[Service]
+Type=simple
+User=cinesync
+WorkingDirectory=/opt/cinesync
+Environment=NODE_ENV=production
+Environment=PORT=3001
+ExecStart=/usr/bin/node /opt/cinesync/server/index.js
+Restart=always
+RestartSec=3
+# Hardening
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
