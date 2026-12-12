@@ -92,7 +92,7 @@ function LocalTile() {
   )
 }
 
-function ParticipantTile({ memberKey, fill = false }: { memberKey: string; fill?: boolean }) {
+function ParticipantTile({ memberKey }: { memberKey: string }) {
   const { members, remoteStreams, peerStates, movie } = useParty()
   const member = members.find((m) => m.key === memberKey)
   if (!member) return null
@@ -106,8 +106,7 @@ function ParticipantTile({ memberKey, fill = false }: { memberKey: string; fill?
       data-cam={member.camOn ? '1' : '0'}
       data-stream={stream ? '1' : '0'}
       className={cn(
-        'group relative overflow-hidden rounded-xl border bg-ink-800 transition',
-        fill ? 'lg:h-full lg:min-h-[140px]' : 'aspect-video',
+        'group relative aspect-video overflow-hidden rounded-xl border bg-ink-800 transition',
         member.online ? 'border-white/[0.08]' : 'border-white/[0.04] opacity-60',
         state === 'connected' && 'border-white/[0.12]',
       )}
@@ -220,6 +219,8 @@ export function VideoCallPanel({ expanded = false }: { expanded?: boolean }) {
     <section
       className={cn(
         'glass flex shrink-0 flex-col rounded-2xl p-3',
+        // When the chat is minimized the panel border stretches to the bottom
+        // of the column, but the call tiles below keep their fixed 16:9 size.
         expanded && 'lg:min-h-0 lg:flex-1',
       )}
     >
@@ -257,16 +258,11 @@ export function VideoCallPanel({ expanded = false }: { expanded?: boolean }) {
         {remotes.length === 0 ? (
           <EmptyCall />
         ) : (
-          <div
-            className={cn(
-              'grid grid-cols-1 gap-1.5 overflow-y-auto pr-1',
-              expanded
-                ? 'lg:min-h-0 lg:max-h-none lg:flex-1 lg:auto-rows-fr'
-                : 'max-h-[280px] lg:max-h-[300px]',
-            )}
-          >
+          // Tiles stay at their natural 16:9 size with no height cap; the grid
+          // fills the panel and scrolls only if the tiles no longer fit.
+          <div className="grid min-h-0 grid-cols-1 gap-1.5 overflow-y-auto pr-1">
             {remotes.map((member) => (
-              <ParticipantTile key={member.key} memberKey={member.key} fill={expanded} />
+              <ParticipantTile key={member.key} memberKey={member.key} />
             ))}
           </div>
         )}

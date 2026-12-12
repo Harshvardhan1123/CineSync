@@ -209,7 +209,7 @@ export function ChatPanel({
         aria-expanded={false}
         aria-label="Open room chat"
         title="Open room chat"
-        className="glass focus-ring group ml-auto flex max-w-full shrink-0 items-center gap-2.5 rounded-2xl px-3 py-2.5 text-left transition hover:bg-white/[0.04]"
+        className="glass focus-ring group ml-auto mt-auto flex max-w-full shrink-0 items-center gap-2.5 rounded-2xl px-3 py-2.5 text-left transition hover:bg-white/[0.04]"
       >
         <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-brand-200">
           <MessageSquareText className="h-4 w-4" />
