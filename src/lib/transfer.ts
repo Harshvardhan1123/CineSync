@@ -28,8 +28,8 @@ function wait(ms: number): Promise<void> {
  * Walk the top-level MP4 boxes (headers only) and return the tail range that
  * needs to be fetched early when `moov` lives near the end of the file.
  */
-async function findPriorityRange(file: File): Promise<ByteRange | null> {
-  const name = file.name.toLowerCase()
+async function findPriorityRange(file: Blob): Promise<ByteRange | null> {
+  const name = ((file as File).name || '').toLowerCase()
   const mime = (file.type || '').toLowerCase()
   const isMp4 = mime.includes('mp4') || mime.includes('quicktime') || /\.(mp4|m4v|mov)$/.test(name)
   if (!isMp4 || file.size < MP4_MIN_PRIORITY_SIZE) return null
@@ -84,7 +84,7 @@ interface HostSession {
 }
 
 export class HostTransfer {
-  private file: File | null = null
+  private file: Blob | null = null
   private meta: MovieMeta | null = null
   private sessions = new Map<string, HostSession>()
   private priorityPromise: Promise<ByteRange | null> | null = null
@@ -93,7 +93,7 @@ export class HostTransfer {
     return Boolean(this.file && this.meta)
   }
 
-  setSource(file: File, meta: MovieMeta): void {
+  setSource(file: Blob, meta: MovieMeta): void {
     this.file = file
     this.meta = meta
     this.priorityPromise = null
@@ -608,6 +608,19 @@ export class PreloadReceiver {
 
   get isStreaming(): boolean {
     return this.streamReady || this.status === 'ready'
+  }
+
+  /** The completed OPFS cache as a Blob, used for track remuxing / hosting. */
+  async getCachedFile(): Promise<Blob | null> {
+    const meta = this.meta
+    if (!meta || this.status !== 'ready') return null
+    try {
+      const file = await readCachedFile(`${meta.transferId}.bin`)
+      if (!file.size) return null
+      return file.type === meta.mime ? file : file.slice(0, file.size, meta.mime)
+    } catch {
+      return null
+    }
   }
 
   hasTransfer(transferId: string): boolean {

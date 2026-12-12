@@ -92,7 +92,7 @@ function LocalTile() {
   )
 }
 
-function ParticipantTile({ memberKey }: { memberKey: string }) {
+function ParticipantTile({ memberKey, fill = false }: { memberKey: string; fill?: boolean }) {
   const { members, remoteStreams, peerStates, movie } = useParty()
   const member = members.find((m) => m.key === memberKey)
   if (!member) return null
@@ -106,7 +106,8 @@ function ParticipantTile({ memberKey }: { memberKey: string }) {
       data-cam={member.camOn ? '1' : '0'}
       data-stream={stream ? '1' : '0'}
       className={cn(
-        'group relative aspect-video overflow-hidden rounded-xl border bg-ink-800 transition',
+        'group relative overflow-hidden rounded-xl border bg-ink-800 transition',
+        fill ? 'lg:h-full lg:min-h-[140px]' : 'aspect-video',
         member.online ? 'border-white/[0.08]' : 'border-white/[0.04] opacity-60',
         state === 'connected' && 'border-white/[0.12]',
       )}
@@ -167,7 +168,7 @@ function EmptyCall() {
   const { otherMembers, room, isHost, actions } = useParty()
   const reconnecting = otherMembers.some((m) => !m.online)
   return (
-    <div className="relative flex min-h-[104px] flex-col items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.015] px-4 py-5 text-center">
+    <div className="relative flex min-h-[104px] flex-1 flex-col items-center justify-center rounded-xl border border-dashed border-white/10 bg-white/[0.015] px-4 py-5 text-center">
       <div className="flex -space-x-2">
         <span className="grid h-8 w-8 place-items-center rounded-full border-2 border-ink-900 bg-gradient-to-br from-violet-500 to-indigo-600 text-[9px] font-semibold text-white">
           Y
@@ -199,7 +200,7 @@ function EmptyCall() {
   )
 }
 
-export function VideoCallPanel() {
+export function VideoCallPanel({ expanded = false }: { expanded?: boolean }) {
   const {
     otherMembers,
     onlineOthers,
@@ -216,7 +217,12 @@ export function VideoCallPanel() {
   const remotes = otherMembers
 
   return (
-    <section className="glass flex shrink-0 flex-col rounded-2xl p-3">
+    <section
+      className={cn(
+        'glass flex shrink-0 flex-col rounded-2xl p-3',
+        expanded && 'lg:min-h-0 lg:flex-1',
+      )}
+    >
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2">
           <div className="grid h-8 w-8 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-brand-200">
@@ -247,18 +253,20 @@ export function VideoCallPanel() {
         </span>
       </div>
 
-      <div className="relative mt-2.5">
+      <div className={cn('relative mt-2.5 flex min-h-0 flex-col', expanded && 'lg:flex-1')}>
         {remotes.length === 0 ? (
           <EmptyCall />
         ) : (
           <div
             className={cn(
-              'grid max-h-[280px] gap-1.5 overflow-y-auto pr-1 lg:max-h-[300px]',
-              remotes.length === 1 ? 'grid-cols-1' : 'grid-cols-2',
+              'grid grid-cols-1 gap-1.5 overflow-y-auto pr-1',
+              expanded
+                ? 'lg:min-h-0 lg:max-h-none lg:flex-1 lg:auto-rows-fr'
+                : 'max-h-[280px] lg:max-h-[300px]',
             )}
           >
             {remotes.map((member) => (
-              <ParticipantTile key={member.key} memberKey={member.key} />
+              <ParticipantTile key={member.key} memberKey={member.key} fill={expanded} />
             ))}
           </div>
         )}

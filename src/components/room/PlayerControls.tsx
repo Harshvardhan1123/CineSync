@@ -27,8 +27,10 @@ export function PlayerControls() {
     movieLoaded,
     hasStarted,
     allPeersReady,
-    allPeersStreamReady,
+    onlineOthers,
+    readyPeers,
     peerCount,
+    startLocked,
     playback,
     preload,
     videoPaused,
@@ -60,7 +62,13 @@ export function PlayerControls() {
   const fallbackTime = playback.position + (playback.playing ? (serverNow() - playback.at) / 1000 : 0)
   const current = Math.max(0, Math.min(movieReady ? videoTime : fallbackTime, duration || Number.MAX_SAFE_INTEGER))
   const percent = duration > 0 ? (current / duration) * 100 : 0
-  const startLocked = isHost && !hasStarted && peerCount > 0 && !allPeersStreamReady
+  const cacheProgress = onlineOthers.length
+    ? Math.min(
+        ...onlineOthers.map((member) =>
+          member.ready && member.transferId === movie?.transferId ? 1 : member.preload,
+        ),
+      )
+    : 0
   const playDisabled = !movieLoaded || startLocked
   const peerCanAsk = !isHost && movieReady && movieLoaded
   const askAction = playback.playing ? 'pause' : 'play'
@@ -92,18 +100,20 @@ export function PlayerControls() {
             disabled={playDisabled}
             title={
               startLocked
-                ? 'Waiting for friends to buffer the opening packets'
+                ? `Caching to friends — ${Math.round(cacheProgress * 100)}%`
                 : !movieLoaded
                   ? 'Loading the movie'
                   : hasStarted
                     ? videoPaused
-                      ? 'Play for everyone'
-                      : 'Pause for everyone'
-                    : 'Start the movie for everyone'
+                      ? 'Play for everyone (Space)'
+                      : 'Pause for everyone (Space)'
+                    : 'Start the movie for everyone (Space)'
             }
             className="focus-ring grid h-9 w-9 shrink-0 place-items-center rounded-full bg-gradient-to-br from-brand-300 to-brand-600 text-white shadow-glow-sm transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-35 disabled:shadow-none"
           >
-            {!movieLoaded ? (
+            {startLocked ? (
+              <Lock className="h-3.5 w-3.5" />
+            ) : !movieLoaded ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : videoPaused ? (
               <Play className="ml-0.5 h-4 w-4 fill-current" />
@@ -122,8 +132,8 @@ export function PlayerControls() {
             <button
               type="button"
               onClick={() => actions.skip(-10)}
-              disabled={!movieLoaded}
-              title="Back 10 seconds"
+              disabled={!movieLoaded || startLocked}
+              title="Back 10 seconds (← 5s)"
               className="focus-ring grid h-8 w-8 place-items-center rounded-lg text-ink-300 transition hover:bg-white/[0.06] hover:text-white disabled:opacity-30"
             >
               <RotateCcw className="h-4 w-4" />
@@ -131,8 +141,8 @@ export function PlayerControls() {
             <button
               type="button"
               onClick={() => actions.skip(10)}
-              disabled={!movieLoaded}
-              title="Forward 10 seconds"
+              disabled={!movieLoaded || startLocked}
+              title="Forward 10 seconds (→ 5s)"
               className="focus-ring grid h-8 w-8 place-items-center rounded-lg text-ink-300 transition hover:bg-white/[0.06] hover:text-white disabled:opacity-30"
             >
               <RotateCw className="h-4 w-4" />
@@ -160,7 +170,7 @@ export function PlayerControls() {
           max={duration || 1}
           step={0.1}
           value={Math.min(current, duration || 1)}
-          disabled={!isHost || !movieLoaded}
+          disabled={!isHost || !movieLoaded || startLocked}
           onChange={(event) => actions.seekTo(Number(event.target.value))}
           style={{ '--progress': `${percent}%` } as CSSProperties}
           aria-label="Seek movie"
@@ -223,16 +233,14 @@ export function PlayerControls() {
                 {!movie
                   ? 'Choose a movie to unlock the room'
                   : startLocked
-                    ? `Buffering to friends · ${allPeersStreamReady ? 'ready' : 'hold tight'}`
+                    ? `Caching to friends · ${Math.round(cacheProgress * 100)}% (${readyPeers}/${peerCount} ready)`
                     : hasStarted
                       ? allPeersReady
                         ? 'Everyone follows your controls, frame for frame'
                         : 'Streaming live — the rest keeps caching in the background'
                       : peerCount === 0
                         ? 'No one else here yet — press play when you are ready'
-                        : allPeersReady
-                          ? 'Everyone is cached — start when you are ready'
-                          : 'Everyone is ready to stream — start when you like'}
+                        : 'Everyone is cached — start when you are ready'}
               </span>
             </>
           ) : (
@@ -250,7 +258,7 @@ export function PlayerControls() {
                       : movieReady
                         ? preload.status === 'ready'
                           ? 'Cached and ready for showtime'
-                          : 'Ready to stream from the host'
+                          : `Caching · ${Math.round(preload.progress * 100)}% · waiting for the host`
                         : 'Caching the movie from the host'}
               </span>
             </>

@@ -377,6 +377,48 @@ io.on('connection', (socket) => {
     resolveMatchingRequests(ctx.room, playing)
   })
 
+  socket.on('room:transfer-host', (payload = {}, cb) => {
+    const ctx = getContext(socket)
+    if (!ctx || !isHost(ctx)) {
+      return ack(cb, { ok: false, error: 'Only the host can transfer ownership.' })
+    }
+    const targetKey = cleanKey(payload.key)
+    if (!targetKey || targetKey === ctx.member.key) {
+      return ack(cb, { ok: false, error: 'Pick another member of the room.' })
+    }
+    const target = ctx.room.members.get(targetKey)
+    if (!target || !target.online) {
+      return ack(cb, { ok: false, error: 'That member is not online right now.' })
+    }
+    if (
+      ctx.room.movie &&
+      !(target.ready && target.transferId === ctx.room.movie.transferId)
+    ) {
+      return ack(cb, { ok: false, error: 'That member is still caching the movie.' })
+    }
+
+    // The outgoing host always holds the complete movie; reflect that so the
+    // cache gate keeps working correctly for the new host.
+    if (ctx.room.movie) {
+      ctx.member.ready = true
+      ctx.member.preload = 1
+      ctx.member.streamReady = true
+      ctx.member.transferId = ctx.room.movie.transferId
+      target.ready = true
+      target.preload = 1
+      target.streamReady = true
+      target.transferId = ctx.room.movie.transferId
+    }
+
+    ctx.room.hostKey = targetKey
+    ctx.room.lastActivity = Date.now()
+
+    io.to(ctx.room.code).emit('room:host', { hostKey: targetKey })
+    membersBroadcast(ctx.room)
+    systemChat(ctx.room, `👑 ${ctx.member.name} handed the host role to ${target.name}.`)
+    ack(cb, { ok: true, hostKey: targetKey })
+  })
+
   socket.on('signal', (payload = {}) => {
     const ctx = getContext(socket)
     if (!ctx) return

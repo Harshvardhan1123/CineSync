@@ -201,87 +201,66 @@ function EmptyStage() {
   )
 }
 
-function HostPreloadPanel() {
-  const { movie, onlineOthers, readyPeers, allPeersReady, allPeersStreamReady, peerCount, actions } = useParty()
-  if (!movie || peerCount === 0) return null
+function HostCachingOverlay() {
+  const { movie, onlineOthers, readyPeers, peerCount, allPeersReady } = useParty()
+  if (!movie || peerCount === 0 || allPeersReady) return null
 
-  const everyoneStreaming = allPeersStreamReady && !allPeersReady
+  const progresses = onlineOthers.map((member) =>
+    member.ready && member.transferId === movie.transferId
+      ? 1
+      : Math.max(0, Math.min(1, member.preload)),
+  )
+  const slowest = progresses.length ? Math.min(...progresses) : 0
 
   return (
-    <div className="animate-fade-up rounded-2xl border border-white/10 bg-ink-900/90 p-4 shadow-panel backdrop-blur-2xl sm:w-[350px]">
-      <div className="flex items-start gap-3">
-        <div
-          className={cn(
-            'grid h-9 w-9 shrink-0 place-items-center rounded-xl border',
-            allPeersStreamReady
-              ? 'border-mint/30 bg-mint/10 text-mint'
-              : 'border-brand-400/25 bg-brand-500/10 text-brand-200',
-          )}
-        >
-          {allPeersStreamReady ? <CheckCircle2 className="h-4 w-4" /> : <Download className="h-4 w-4" />}
-        </div>
-        <div className="min-w-0 flex-1">
-          <p className="text-[13px] font-semibold text-white">
-            {allPeersReady
-              ? 'Everyone has the movie cached'
-              : everyoneStreaming
-                ? 'Everyone is ready to stream'
-                : 'Caching the movie for friends'}
-          </p>
-          <p className="mt-0.5 text-[11px] leading-relaxed text-ink-400">
-            {allPeersReady
-              ? 'Original quality, ready to play in perfect sync.'
-              : everyoneStreaming
-                ? 'Start now — the rest keeps downloading in the background while you watch.'
-                : `${readyPeers} of ${peerCount} ready · ${formatBytes(movie.size)} sent peer-to-peer`}
-          </p>
-        </div>
-      </div>
+    <div className="absolute inset-0 z-30 flex flex-col items-center justify-center bg-gradient-to-b from-ink-950/75 via-ink-950/92 to-ink-950 px-6 text-center">
+      <div className="pointer-events-none absolute inset-0 bg-radial-fade" />
+      <div className="relative flex w-full max-w-md flex-col items-center">
+        <ProgressRing progress={slowest} />
+        <h3 className="mt-4 font-display text-xl font-semibold text-white">Caching the movie to friends</h3>
+        <p className="mt-1.5 max-w-sm text-[12.5px] leading-relaxed text-ink-400">
+          Playback unlocks automatically when everyone has the full movie cached. Keep this tab open — the file
+          streams peer-to-peer and never touches a server.
+        </p>
 
-      <div className="mt-3.5 space-y-2">
-        {onlineOthers.map((member) => {
-          const ready = member.ready || member.streamReady
-          const progress = member.ready ? 1 : member.preload
-          return (
-            <div key={member.key} className="flex items-center gap-2.5">
-              <span className="w-16 shrink-0 truncate text-[11px] text-ink-300">{member.name}</span>
-              <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.08]">
-                <div
+        <div className="mt-3 flex items-center gap-3 rounded-full border border-white/10 bg-white/[0.04] px-4 py-2 text-[11px] text-ink-300">
+          <span>
+            {readyPeers} of {peerCount} ready
+          </span>
+          <span className="h-3 w-px bg-white/10" />
+          <span>{formatBytes(movie.size)} total</span>
+        </div>
+
+        <div className="mt-4 w-full space-y-2 rounded-2xl border border-white/10 bg-ink-900/70 p-3.5 text-left backdrop-blur">
+          {onlineOthers.map((member) => {
+            const ready = member.ready && member.transferId === movie.transferId
+            const progress = ready ? 1 : Math.max(0, Math.min(1, member.preload))
+            return (
+              <div key={member.key} className="flex items-center gap-2.5">
+                <span className="w-20 shrink-0 truncate text-[11px] text-ink-300">{member.name}</span>
+                <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.08]">
+                  <div
+                    className={cn(
+                      'h-full rounded-full transition-all duration-300',
+                      ready ? 'bg-mint' : 'bg-gradient-to-r from-brand-400 to-brand-300',
+                    )}
+                    style={{ width: `${Math.max(2, progress * 100)}%` }}
+                  />
+                </div>
+                <span
                   className={cn(
-                    'h-full rounded-full transition-all duration-300',
-                    ready ? 'bg-mint' : 'bg-gradient-to-r from-brand-400 to-brand-300',
+                    'w-11 text-right text-[10px] tabular-nums',
+                    ready ? 'text-mint' : 'text-ink-400',
                   )}
-                  style={{ width: `${Math.max(2, progress * 100)}%` }}
-                />
+                >
+                  {ready ? 'Ready' : `${Math.round(progress * 100)}%`}
+                </span>
               </div>
-              <span className={cn('w-11 text-right text-[10px]', ready ? 'text-mint' : 'text-ink-400')}>
-                {ready ? 'Ready' : `${Math.round(progress * 100)}%`}
-              </span>
-            </div>
-          )
-        })}
-      </div>
+            )
+          })}
+        </div>
 
-      <div className="mt-4 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={actions.startMovie}
-          disabled={!allPeersStreamReady}
-          className="focus-ring inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-gradient-to-r from-brand-400 to-brand-600 px-3 py-2 text-[12px] font-semibold text-white transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          <Play className="h-3.5 w-3.5 fill-current" />
-          {!allPeersStreamReady ? 'Waiting for friends' : allPeersReady ? 'Start the movie' : 'Start watching'}
-        </button>
-        {!allPeersStreamReady && (
-          <button
-            type="button"
-            onClick={actions.startMovie}
-            className="focus-ring rounded-lg px-2.5 py-2 text-[10.5px] font-medium text-ink-400 transition hover:bg-white/5 hover:text-ink-200"
-            title="Start playback before everyone finishes buffering"
-          >
-            Start anyway
-          </button>
-        )}
+        <p className="mt-3 max-w-xs truncate text-[11px] text-ink-500">{movie.name}</p>
       </div>
     </div>
   )
@@ -299,12 +278,12 @@ function PeerCachingOverlay() {
       <div className="relative flex flex-col items-center">
         <ProgressRing progress={progress} />
         <h3 className="mt-4 font-display text-xl font-semibold text-white">
-          {waiting ? 'Connecting to the host’s cache…' : 'Buffering the first packets'}
+          {waiting ? 'Connecting to the host’s cache…' : 'Caching the movie'}
         </h3>
         <p className="mt-1.5 max-w-sm text-[12.5px] leading-relaxed text-ink-400">
           {waiting
             ? 'The host is opening a direct peer-to-peer channel. This can take a moment.'
-            : 'Playback starts as soon as the opening packets arrive — the rest keeps caching in the background while you watch.'}
+            : 'The room starts together once everyone has the full movie cached. Keep this tab open — the rest continues in the background.'}
         </p>
         {preload.total > 0 && (
           <div className="mt-4 flex items-center gap-3 rounded-full border border-white/10 bg-white/[0.04] px-4 py-2 text-[11px] text-ink-300">
@@ -354,6 +333,7 @@ export function MovieStage() {
     movie,
     hostMovieUrl,
     peerMovieUrl,
+    trackMovieUrl,
     movieLoaded,
     hasStarted,
     playback,
@@ -361,7 +341,6 @@ export function MovieStage() {
     stageRef,
     videoRef,
     allPeersReady,
-    allPeersStreamReady,
     onlineOthers,
     preload,
     peerCount,
@@ -370,9 +349,13 @@ export function MovieStage() {
   const inputRef = useRef<HTMLInputElement>(null)
   const [changing, setChanging] = useState(false)
 
-  const source = isHost ? hostMovieUrl : peerMovieUrl
+  const source = trackMovieUrl ?? hostMovieUrl ?? peerMovieUrl
   const minPeerProgress = onlineOthers.length
-    ? Math.min(...onlineOthers.map((member) => (member.ready ? 1 : member.preload)))
+    ? Math.min(
+        ...onlineOthers.map((member) =>
+          member.ready && member.transferId === movie?.transferId ? 1 : member.preload,
+        ),
+      )
     : 1
   const quality = movie?.height
     ? movie.height >= 2000
@@ -384,7 +367,7 @@ export function MovieStage() {
           : `${movie.height}p`
     : 'HD'
   const waitingForPeers = isHost && !hasStarted && peerCount > 0
-  const hostReadyToStart = isHost && !hasStarted && movieLoaded && (allPeersStreamReady || peerCount === 0)
+  const hostReadyToStart = isHost && !hasStarted && movieLoaded && (allPeersReady || peerCount === 0)
   const peerWaiting = !isHost && movieLoaded && !hasStarted
   const pausedByHost = !isHost && hasStarted && !playback.playing && movieLoaded
 
@@ -452,11 +435,34 @@ export function MovieStage() {
 
           {movie && !source && !isHost && <PeerCachingOverlay />}
 
-          {movie && source && !movieLoaded && (
-            <div className="absolute inset-0 z-20 flex items-center justify-center bg-ink-950/50 backdrop-blur-[2px]">
-              <div className="flex items-center gap-2 rounded-full border border-white/10 bg-ink-900/80 px-4 py-2 text-xs text-ink-300">
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-300" />
-                {isHost ? 'Loading the movie…' : 'Preparing your cached copy…'}
+          {movie && source && !movieLoaded && !isHost && (
+            <div className="absolute inset-0 z-20 flex items-center justify-center bg-ink-950/50 px-4 backdrop-blur-[2px]">
+              <div className="flex w-full max-w-[260px] flex-col gap-2 rounded-xl border border-white/10 bg-ink-900/85 px-4 py-3 shadow-panel backdrop-blur">
+                <div className="flex items-center justify-between gap-3 text-xs">
+                  <span className="inline-flex items-center gap-1.5 text-ink-300">
+                    <Loader2 className="h-3.5 w-3.5 animate-spin text-brand-300" />
+                    {preload.total > 0 ? 'Caching' : 'Connecting to the host'}
+                  </span>
+                  <span className="font-mono text-sm font-semibold tabular-nums text-white">
+                    {Math.round((preload.total > 0 ? preload.progress : 0) * 100)}%
+                  </span>
+                </div>
+                <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
+                  <div
+                    className="h-full rounded-full bg-gradient-to-r from-brand-400 to-brand-300 transition-all duration-300"
+                    style={{
+                      width: `${Math.max(2, (preload.total > 0 ? preload.progress : 0) * 100)}%`,
+                    }}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-3 text-[10.5px] text-ink-400">
+                  <span className="font-mono tabular-nums">
+                    {preload.total > 0
+                      ? `${formatBytes(preload.received)} / ${formatBytes(preload.total)}`
+                      : 'Waiting for the host'}
+                  </span>
+                  <span className="font-mono tabular-nums text-brand-200">{formatBytes(preload.speed)}/s</span>
+                </div>
               </div>
             </div>
           )}
@@ -505,11 +511,7 @@ export function MovieStage() {
             </div>
           )}
 
-          {waitingForPeers && (
-            <div className="absolute inset-x-3 bottom-3 z-30 flex justify-start sm:left-4 sm:right-auto">
-              <HostPreloadPanel />
-            </div>
-          )}
+          {waitingForPeers && <HostCachingOverlay />}
 
           {hostReadyToStart && peerCount === 0 && (
             <div className="pointer-events-none absolute inset-x-0 bottom-4 z-30 flex justify-center">
@@ -525,7 +527,9 @@ export function MovieStage() {
                 <CheckCircle2 className="h-3.5 w-3.5" />
                 {preload.status === 'ready'
                   ? 'Cached in original quality · waiting for the host'
-                  : 'Ready to stream · waiting for the host'}
+                  : preload.total > 0
+                    ? `Caching · ${Math.round(preload.progress * 100)}% · waiting for the host`
+                    : 'Ready to stream · waiting for the host'}
               </div>
             </div>
           )}

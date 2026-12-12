@@ -158,9 +158,11 @@ export function useWatchParty() {
   const [hostMovieUrl, setHostMovieUrl] = useState<string | null>(null)
   const [hostVideoInfo, setHostVideoInfo] = useState<VideoInfo | null>(null)
   const [peerMovieUrl, setPeerMovieUrl] = useState<string | null>(null)
+  const [trackMovieUrl, setTrackMovieUrl] = useState<string | null>(null)
   const [preload, setPreload] = useState<PreloadSnapshot>(PRELOAD_IDLE)
   const [needsGesture, setNeedsGesture] = useState(false)
   const [hasStarted, setHasStarted] = useState(false)
+  const hasStartedRef = useRef(false)
   const [movieLoaded, setMovieLoaded] = useState(false)
   const [videoPaused, setVideoPaused] = useState(true)
   const [videoTime, setVideoTime] = useState(0)
@@ -179,8 +181,9 @@ export function useWatchParty() {
   const playbackRef = useRef<PlaybackState>({ playing: false, position: 0, at: Date.now() })
   const hostMovieUrlRef = useRef<string | null>(null)
   const peerMovieUrlRef = useRef<string | null>(null)
+  const trackMovieUrlRef = useRef<string | null>(null)
   const localStreamRef = useRef<MediaStream | null>(null)
-  const hostFileRef = useRef<File | null>(null)
+  const hostFileRef = useRef<Blob | null>(null)
   const peersRef = useRef(new Map<string, PeerEntry>())
   const pendingSignalsRef = useRef<PendingSignal[]>([])
   const pendingCandidatesRef = useRef(new Map<string, RTCIceCandidateInit[]>())
@@ -216,6 +219,7 @@ export function useWatchParty() {
   }
 
   function applyMovie(next: MovieMeta | null) {
+    if (movieRef.current?.transferId !== next?.transferId) setTrackMovie(null)
     movieRef.current = next
     setMovie(next)
   }
@@ -235,9 +239,35 @@ export function useWatchParty() {
     setHostMovieUrl(url)
   }
 
+  /**
+   * An alternate audio track is stored as a remuxed blob URL. It overrides the
+   * original movie source until the user switches back to the default track.
+   */
+  function setTrackMovie(url: string | null) {
+    trackMovieUrlRef.current = url
+    setTrackMovieUrl(url)
+  }
+
   function applyPreload(snapshot: PreloadSnapshot) {
     setPreload(snapshot)
   }
+
+  /**
+   * True when every online guest has the current movie fully cached. The host
+   * must not start playback for itself while the room is still caching: the
+   * show begins only once everyone can follow along from their local copy.
+   */
+  function peersFullyCached(): boolean {
+    const current = movieRef.current
+    if (!current) return true
+    return membersRef.current
+      .filter((member) => member.online && member.key !== keyRef.current)
+      .every((member) => member.ready && member.transferId === current.transferId)
+  }
+
+  useEffect(() => {
+    hasStartedRef.current = hasStarted
+  }, [hasStarted])
 
   /* ---------------------------------------------------------------- */
   /* Media                                                            */
@@ -826,6 +856,7 @@ export function useWatchParty() {
     releaseObjectUrl(hostMovieUrlRef.current)
     setHostMovie(null)
     setPeerMovie(null)
+    setTrackMovie(null)
     setPreload(PRELOAD_IDLE)
     hostFileRef.current = null
     pendingSignalsRef.current = []
@@ -924,6 +955,7 @@ export function useWatchParty() {
     hostFileRef.current = null
     releaseObjectUrl(hostMovieUrlRef.current)
     setHostMovie(null)
+    setTrackMovie(null)
     setHostVideoInfo(null)
     applyMovie(null)
     setMovieLoaded(false)
@@ -933,6 +965,90 @@ export function useWatchParty() {
       } catch {
         /* noop */
       }
+    }
+  }
+
+  /** The local copy of the movie, used to inspect and remux embedded tracks. */
+  async function getMovieFile(): Promise<Blob | null> {
+    if (hostFileRef.current) return hostFileRef.current
+    if (!movieRef.current) return null
+    return receiver.getCachedFile()
+  }
+
+  async function transferHost(key: string): Promise<boolean> {
+    if (!isHostRef.current || !key || key === keyRef.current) return false
+    try {
+      const result = await emitAck<{ ok: boolean; error?: string }>(
+        'room:transfer-host',
+        { key },
+        8000,
+      )
+      if (!result?.ok) throw new Error(result?.error || 'Could not transfer the host role.')
+      pushToast('Host role transferred. Your friend is in control now.', 'success')
+      return true
+    } catch (error) {
+      pushToast(
+        error instanceof Error ? error.message : 'Could not transfer the host role.',
+        'error',
+      )
+      return false
+    }
+  }
+
+  /**
+   * Applied for every client when the server announces a new owner. The new
+   * host already has a complete cached copy, so it can keep playing locally and
+   * serve the file to anyone who joins later.
+   */
+  async function handleHostChange(hostKey: string) {
+    const current = roomRef.current
+    if (!current || !hostKey || current.hostKey === hostKey) {
+      if (current && hostKey) {
+        roomRef.current = { ...current, hostKey }
+        setRoom(roomRef.current)
+        isHostRef.current = hostKey === keyRef.current
+      }
+      return
+    }
+
+    const wasHost = isHostRef.current
+    const nextRoom = { ...current, hostKey }
+    roomRef.current = nextRoom
+    setRoom(nextRoom)
+    isHostRef.current = hostKey === keyRef.current
+
+    if (!isHostRef.current) {
+      if (wasHost) {
+        // Stop acting as the file source. Existing peers already have their
+        // cached copies; future connections are served by the new host.
+        hostTransfer.reset()
+        if (!peerMovieUrlRef.current) setPeerMovie(hostMovieUrlRef.current)
+        pushToast('You handed over the host role. The new host controls playback.', 'info')
+      }
+      return
+    }
+
+    const currentMovie = movieRef.current
+    if (!currentMovie) {
+      pushToast('You are now the host.', 'success')
+      return
+    }
+
+    try {
+      const cached = hostFileRef.current ?? (await receiver.getCachedFile())
+      if (cached) {
+        hostFileRef.current = cached
+        hostTransfer.setSource(cached, currentMovie)
+        const url =
+          peerMovieUrlRef.current ??
+          receiver.blobUrl ??
+          URL.createObjectURL(cached)
+        setHostMovie(url)
+        if (!peerMovieUrlRef.current) setPeerMovie(url)
+      }
+      pushToast('You are now the host. Playback controls are yours.', 'success')
+    } catch {
+      pushToast('You are the host, but your cached movie could not be opened.', 'error')
     }
   }
 
@@ -947,7 +1063,7 @@ export function useWatchParty() {
   function applyPeerPlayback(state: PlaybackState, hard = false) {
     if (isHostRef.current) return
     const video = videoRef.current
-    if (!video || !peerMovieUrlRef.current) return
+    if (!video || (!peerMovieUrlRef.current && !hostMovieUrlRef.current)) return
     if (!Number.isFinite(video.duration) || video.readyState < 1) return
 
     const target = clamp(computeTarget(state), 0, Math.max(0, video.duration - 0.05))
@@ -990,6 +1106,10 @@ export function useWatchParty() {
 
   async function startMovie() {
     if (!isHostRef.current) return
+    if (!peersFullyCached()) {
+      pushToast('Playback unlocks when everyone has finished caching the movie.', 'info')
+      return
+    }
     const video = videoRef.current
     if (!video) return
     try {
@@ -1011,6 +1131,10 @@ export function useWatchParty() {
     const video = videoRef.current
     if (!video) return
     if (video.paused) {
+      if (!hasStartedRef.current && !peersFullyCached()) {
+        pushToast('Playback unlocks when everyone has finished caching the movie.', 'info')
+        return
+      }
       try {
         await video.play()
       } catch {
@@ -1075,7 +1199,7 @@ export function useWatchParty() {
       pushToast('Sent a fresh sync to everyone.', 'success')
       return
     }
-    if (!peerMovieUrlRef.current) return
+    if (!peerMovieUrlRef.current && !hostMovieUrlRef.current) return
     applyPeerPlayback(playbackRef.current, true)
     pushToast('Synced to the host.', 'success')
   }
@@ -1157,7 +1281,7 @@ export function useWatchParty() {
   const onlineOthers = otherMembers.filter((m) => m.online)
   const isHost = Boolean(room && self && room.hostKey === self.key)
   const selfMember = members.find((m) => m.key === self?.key) ?? null
-  const movieReady = Boolean(movie && (isHost ? hostMovieUrl : peerMovieUrl))
+  const movieReady = Boolean(movie && (hostMovieUrl || peerMovieUrl))
   const allPeersReady = Boolean(
     movie && onlineOthers.every((m) => m.ready && m.transferId === movie.transferId),
   )
@@ -1167,8 +1291,44 @@ export function useWatchParty() {
   const readyPeers = movie
     ? onlineOthers.filter((m) => m.ready && m.transferId === movie.transferId).length
     : 0
-  const canStart = Boolean(isHost && movieReady && movieLoaded && allPeersStreamReady)
+  const canStart = Boolean(isHost && movieReady && movieLoaded && allPeersReady)
   const peerCount = onlineOthers.length
+  const startLocked = Boolean(isHost && !hasStarted && peerCount > 0 && !allPeersReady)
+  const canReadMovieFile = Boolean(
+    movie && (Boolean(hostFileRef.current) || preload.status === 'ready'),
+  )
+
+  // Host transport shortcuts: Space toggles playback, arrows nudge 5 seconds.
+  useEffect(() => {
+    if (phase !== 'room' || !isHost) return
+    const isTypingTarget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof HTMLElement)) return false
+      if (target.isContentEditable) return true
+      return /^(input|textarea|select)$/i.test(target.tagName)
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return
+      if (isTypingTarget(event.target) || isTypingTarget(document.activeElement)) return
+      if (!movieLoaded || startLocked) return
+      if (event.code === 'Space' || event.key === ' ') {
+        if (event.repeat) return
+        event.preventDefault()
+        if (hasStarted) void toggleHostPlayback()
+        else void startMovie()
+        return
+      }
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault()
+        skip(-5)
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault()
+        skip(5)
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, isHost, movieLoaded, startLocked, hasStarted])
 
   const receiverOnStateRef = useRef<(snapshot: PreloadSnapshot) => void>(() => undefined)
   receiverOnStateRef.current = (snapshot: PreloadSnapshot) => {
@@ -1218,6 +1378,7 @@ export function useWatchParty() {
     handlePeerLeft,
     handleSignal,
     handlePlaybackState,
+    handleHostChange,
     rejoin,
     hardLeave,
     addRequest: (_request: PlaybackRequest) => undefined as void,
@@ -1229,6 +1390,7 @@ export function useWatchParty() {
     handlePeerLeft,
     handleSignal,
     handlePlaybackState,
+    handleHostChange,
     rejoin,
     hardLeave,
     addRequest: (request: PlaybackRequest) => {
@@ -1262,6 +1424,9 @@ export function useWatchParty() {
       apiRef.current.handlePeerJoined(payload)
     const onPeerLeft = ({ key }: { key: string }) => apiRef.current.handlePeerLeft(key)
     const onSignal = (payload: PendingSignal) => apiRef.current.handleSignal(payload)
+    const onHost = ({ hostKey }: { hostKey?: string }) => {
+      if (hostKey) void apiRef.current.handleHostChange(hostKey)
+    }
     const onMovie = ({ movie: next }: { movie: MovieMeta | null }) => {
       streamFailedRef.current = false
       applyMovie(next ?? null)
@@ -1353,7 +1518,9 @@ export function useWatchParty() {
     socket.on('peer:joined', onPeerJoined)
     socket.on('peer:left', onPeerLeft)
     socket.on('signal', onSignal)
+    socket.on('room:host', onHost)
     socket.on('room:movie', onMovie)
+
     socket.on('playback:state', onPlayback)
     socket.on('preload:update', onPreloadUpdate)
     socket.on('chat:message', onChat)
@@ -1374,6 +1541,7 @@ export function useWatchParty() {
       socket.off('peer:joined', onPeerJoined)
       socket.off('peer:left', onPeerLeft)
       socket.off('signal', onSignal)
+      socket.off('room:host', onHost)
       socket.off('room:movie', onMovie)
       socket.off('playback:state', onPlayback)
       socket.off('preload:update', onPreloadUpdate)
@@ -1475,6 +1643,18 @@ export function useWatchParty() {
       })
     }
     const onPlay = () => {
+      // Safety net: the host must not start the movie alone while guests are
+      // still caching. This also catches keyboard/media-key play attempts.
+      if (!hasStartedRef.current && !peersFullyCached()) {
+        video.pause()
+        try {
+          video.currentTime = 0
+        } catch {
+          /* noop */
+        }
+        pushToast('Playback unlocks when everyone has finished caching the movie.', 'info')
+        return
+      }
       setHasStarted(true)
       emit(true)
     }
@@ -1499,7 +1679,7 @@ export function useWatchParty() {
     const timer = setInterval(() => {
       if (isHostRef.current || !playbackRef.current.playing) return
       const video = videoRef.current
-      if (!video || !peerMovieUrlRef.current || video.readyState < 1) return
+      if (!video || (!peerMovieUrlRef.current && !hostMovieUrlRef.current) || video.readyState < 1) return
       const target = clamp(computeTarget(playbackRef.current), 0, Math.max(0, video.duration - 0.05))
       const error = target - video.currentTime
       if (Math.abs(error) > 1.2) {
@@ -1529,7 +1709,7 @@ export function useWatchParty() {
     const video = videoRef.current
     if (!video) return
     video.volume = volume
-  }, [volume, hostMovieUrl, peerMovieUrl])
+  }, [volume, hostMovieUrl, peerMovieUrl, trackMovieUrl])
 
   useEffect(() => {
     const onBeforeUnload = () => {
@@ -1593,6 +1773,8 @@ export function useWatchParty() {
     hostMovieUrl,
     hostVideoInfo,
     peerMovieUrl,
+    trackMovieUrl,
+    canReadMovieFile,
     preload,
     needsGesture,
     hasStarted,
@@ -1612,6 +1794,7 @@ export function useWatchParty() {
     readyPeers,
     canStart,
     peerCount,
+    startLocked,
     snapshotRequestMember,
   actions: {
       createRoom,
@@ -1624,6 +1807,9 @@ export function useWatchParty() {
       clearMovie,
       startMovie,
       toggleHostPlayback,
+      transferHost,
+      getMovieFile,
+      setTrackSource: setTrackMovie,
       seekTo,
       skip,
       resumePeerPlayback,

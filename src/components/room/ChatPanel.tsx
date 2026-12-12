@@ -3,6 +3,8 @@ import {
   BellRing,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Crown,
   Hand,
   Loader2,
@@ -151,10 +153,17 @@ function Message({ message }: { message: ChatMessage }) {
   )
 }
 
-export function ChatPanel() {
+export function ChatPanel({
+  open,
+  onOpenChange,
+}: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const { chat, requests, members, isHost, connection, actions } = useParty()
   const [text, setText] = useState('')
   const [requestNote, setRequestNote] = useState<string | null>(null)
+  const [lastSeen, setLastSeen] = useState(0)
   const scrollRef = useRef<HTMLDivElement | null>(null)
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -162,7 +171,11 @@ export function ChatPanel() {
     const el = scrollRef.current
     if (!el) return
     el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' })
-  }, [chat.length, requests.length])
+  }, [chat.length, requests.length, open])
+
+  useEffect(() => {
+    if (open) setLastSeen(chat.length)
+  }, [open, chat.length])
 
   useEffect(() => {
     return () => {
@@ -186,6 +199,34 @@ export function ChatPanel() {
   }
 
   const onlineCount = members.filter((m) => m.online).length
+  const unread = open ? 0 : Math.max(0, chat.length - lastSeen)
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => onOpenChange(true)}
+        aria-expanded={false}
+        aria-label="Open room chat"
+        title="Open room chat"
+        className="glass focus-ring group ml-auto flex max-w-full shrink-0 items-center gap-2.5 rounded-2xl px-3 py-2.5 text-left transition hover:bg-white/[0.04]"
+      >
+        <div className="grid h-8 w-8 shrink-0 place-items-center rounded-lg border border-white/10 bg-white/[0.04] text-brand-200">
+          <MessageSquareText className="h-4 w-4" />
+        </div>
+        <div className="min-w-0 flex-1">
+          <p className="text-[12px] font-semibold leading-tight text-white">Room chat</p>
+          <p className="text-[9.5px] text-ink-500">{onlineCount} online · tap to open</p>
+        </div>
+        {unread > 0 && (
+          <span className="rounded-full bg-brand-500 px-1.5 py-0.5 text-[9px] font-semibold text-white">
+            {unread > 99 ? '99+' : unread}
+          </span>
+        )}
+        <ChevronUp className="h-4 w-4 shrink-0 text-ink-400 transition group-hover:text-white" />
+      </button>
+    )
+  }
 
   return (
     <section className="glass flex h-[390px] shrink-0 flex-col overflow-hidden rounded-2xl lg:h-auto lg:min-h-0 lg:flex-1">
@@ -201,10 +242,22 @@ export function ChatPanel() {
             </p>
           </div>
         </div>
-        <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.07] bg-white/[0.03] px-2 py-0.5 text-[8.5px] text-ink-400">
-          <span className="h-1 w-1 rounded-full bg-mint" />
-          live
-        </span>
+        <div className="flex items-center gap-1.5">
+          <span className="inline-flex items-center gap-1 rounded-full border border-white/[0.07] bg-white/[0.03] px-2 py-0.5 text-[8.5px] text-ink-400">
+            <span className="h-1 w-1 rounded-full bg-mint" />
+            live
+          </span>
+          <button
+            type="button"
+            onClick={() => onOpenChange(false)}
+            aria-expanded={true}
+            aria-label="Minimize room chat"
+            title="Minimize room chat"
+            className="focus-ring grid h-6 w-6 place-items-center rounded-md text-ink-400 transition hover:bg-white/[0.06] hover:text-white"
+          >
+            <ChevronDown className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       <div ref={scrollRef} className="chat-scroll min-h-0 flex-1 space-y-2.5 overflow-y-auto px-3 py-3">
