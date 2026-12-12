@@ -1428,9 +1428,15 @@ export function useWatchParty() {
       if (hostKey) void apiRef.current.handleHostChange(hostKey)
     }
     const onMovie = ({ movie: next }: { movie: MovieMeta | null }) => {
+      // The host also receives the room-wide broadcast for the movie it just
+      // picked. Resetting here would race the media element's `loadedmetadata`
+      // (which arrives after the echo on slower networks) and leave the host
+      // stuck on "Loading the movie", so ignore our own echo.
+      const echo = isHostRef.current && (next?.transferId ?? null) === (movieRef.current?.transferId ?? null)
       streamFailedRef.current = false
       applyMovie(next ?? null)
       receiver.resetForMovie(next?.transferId ?? null)
+      if (echo) return
       setHasStarted(false)
       if (next) {
         setNeedsGesture(false)
