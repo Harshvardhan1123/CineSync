@@ -18,6 +18,11 @@ const httpServer = createServer(app)
 const io = new Server(httpServer, {
   maxHttpBufferSize: 1e6,
   cors: { origin: true, credentials: true },
+  // Background tabs throttle timers to roughly once a minute in Chrome. Give
+  // heartbeats enough slack that a host/guest waiting on a long cache doesn't
+  // get dropped (and have the transfer reset) while the tab is hidden.
+  pingInterval: 25_000,
+  pingTimeout: 120_000,
 })
 
 /** @type {Map<string, Room>} */

@@ -3,6 +3,7 @@ import { isStreamCacheReady, makeStreamUrl } from './streamCache'
 
 export const CHUNK_SIZE = 64 * 1024
 const BUFFER_HIGH_WATER = 2 * 1024 * 1024
+const BUFFER_LOW_WATER = 1024 * 1024
 const ACK_WINDOW = 10 * 1024 * 1024
 const ACK_EVERY = 1024 * 1024
 const STREAM_MIN_BYTES = 8 * 1024 * 1024
@@ -18,10 +19,6 @@ const MP4_MIN_PRIORITY_SIZE = 8 * 1024 * 1024
 interface ByteRange {
   start: number
   end: number
-}
-
-function wait(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms))
 }
 
 /**
@@ -81,6 +78,7 @@ interface HostSession {
   acked: number
   peerReady: boolean
   waiters: Set<() => void>
+  drainWaiters: Set<() => void>
 }
 
 export class HostTransfer {
@@ -142,10 +140,11 @@ export class HostTransfer {
       acked: 0,
       peerReady: false,
       waiters: new Set(),
+      drainWaiters: new Set(),
     }
     this.sessions.set(key, session)
     dc.binaryType = 'arraybuffer'
-    dc.bufferedAmountLowThreshold = 1024 * 1024
+    dc.bufferedAmountLowThreshold = BUFFER_LOW_WATER
 
     dc.onmessage = (event) => {
       if (typeof event.data !== 'string') return
@@ -217,6 +216,52 @@ export class HostTransfer {
     const waiters = [...session.waiters]
     session.waiters.clear()
     for (const resolve of waiters) resolve()
+    for (const check of [...session.drainWaiters]) check()
+  }
+
+  /**
+   * Wait for room in the data channel's send buffer. This is event-driven
+   * (`bufferedamountlow`) instead of polling with setTimeout: Chrome throttles
+   * timers in background tabs (down to once a minute once intensive throttling
+   * kicks in), which used to freeze a transfer whenever the host switched
+   * tabs. The low-water event is delivered as a normal task, so it keeps
+   * firing while hidden.
+   */
+  private waitForBuffer(session: HostSession, generation: number): Promise<void> {
+    const dc = session.dc
+    if (
+      session.generation !== generation ||
+      dc.readyState !== 'open' ||
+      dc.bufferedAmount <= BUFFER_HIGH_WATER
+    ) {
+      return Promise.resolve()
+    }
+    return new Promise((resolve) => {
+      let settled = false
+      const finish = () => {
+        if (settled) return
+        settled = true
+        dc.removeEventListener('bufferedamountlow', check)
+        dc.removeEventListener('close', check)
+        session.drainWaiters.delete(check)
+        resolve()
+      }
+      const check = () => {
+        if (
+          session.generation !== generation ||
+          dc.readyState !== 'open' ||
+          dc.bufferedAmount <= BUFFER_LOW_WATER
+        ) {
+          finish()
+        }
+      }
+      session.drainWaiters.add(check)
+      dc.addEventListener('bufferedamountlow', check)
+      dc.addEventListener('close', check)
+      // The buffer may have drained between the check above and attaching the
+      // listener; re-check so a missed edge can never hang the stream.
+      check()
+    })
   }
 
   private waitFor(session: HostSession, predicate: () => boolean, timeout = 600): Promise<void> {
@@ -269,10 +314,7 @@ export class HostTransfer {
     if (!file) return false
     for (let offset = priority.start; offset < priority.end; offset += chunkSize) {
       if (session.generation !== generation || dc.readyState !== 'open') return false
-      while (dc.readyState === 'open' && dc.bufferedAmount > BUFFER_HIGH_WATER) {
-        if (session.generation !== generation) return false
-        await wait(45)
-      }
+      await this.waitForBuffer(session, generation)
       if (session.generation !== generation || dc.readyState !== 'open') return false
 
       let buffer: ArrayBuffer
@@ -307,10 +349,8 @@ export class HostTransfer {
     for (let offset = 0; offset < meta.size; offset += meta.chunkSize) {
       if (session.generation !== generation || dc.readyState !== 'open') return
 
-      while (dc.readyState === 'open' && dc.bufferedAmount > BUFFER_HIGH_WATER) {
-        if (session.generation !== generation) return
-        await wait(45)
-      }
+      await this.waitForBuffer(session, generation)
+      if (session.generation !== generation || dc.readyState !== 'open') return
 
       while (dc.readyState === 'open' && session.generation === generation && session.sent - session.acked > ACK_WINDOW) {
         await this.waitFor(
@@ -970,6 +1010,17 @@ export class PreloadReceiver {
       this.streamTimer = null
     }
     try {
+      // A background tab can delay the streaming-threshold timer. At 100% the
+      // cache is complete, so never materialise a huge blob when the OPFS
+      // stream is available.
+      if (!this.streamReady && sink.streamable && isStreamCacheReady()) {
+        if (this.streamTimer) {
+          clearTimeout(this.streamTimer)
+          this.streamTimer = null
+        }
+        this.streamReady = true
+        this.streamUrl = makeStreamUrl(meta, this.priority)
+      }
       const useStream = Boolean(this.streamReady && this.streamUrl)
       let blob: Blob | null = null
       if (useStream) {

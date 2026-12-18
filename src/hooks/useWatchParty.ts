@@ -1563,6 +1563,35 @@ export function useWatchParty() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  // Chrome may freeze hidden tabs after a few minutes. Holding a (shared) Web
+  // Lock exempts the tab, so a host or guest who switches tabs while a movie
+  // is caching keeps serving/receiving without the transfer freezing.
+  useEffect(() => {
+    if (phase !== 'room') return
+    let cancelled = false
+    let release: (() => void) | null = null
+    try {
+      const locks = navigator.locks
+      if (locks?.request) {
+        void locks
+          .request('cinesync-active-room', { mode: 'shared' }, () => {
+            if (cancelled) return Promise.resolve()
+            return new Promise<void>((resolve) => {
+              release = resolve
+            })
+          })
+          .catch(() => undefined)
+      }
+    } catch {
+      /* Web Locks unavailable */
+    }
+    return () => {
+      cancelled = true
+      release?.()
+      release = null
+    }
+  }, [phase])
+
   /* ---------------------------------------------------------------- */
   /* Video element bindings                                           */
   /* ---------------------------------------------------------------- */
