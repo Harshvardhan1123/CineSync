@@ -591,6 +591,11 @@ if (existsSync(dist)) {
   })
 }
 
-httpServer.listen(PORT, () => {
-  console.log(`\n  🎬 CineSync signaling server running on http://localhost:${PORT}\n`)
+// Render recommends generous keep-alive/header timeouts to avoid intermittent
+// "Connection reset by peer" responses on long-lived connections.
+httpServer.keepAliveTimeout = 120_000
+httpServer.headersTimeout = 125_000
+
+httpServer.listen(PORT, '0.0.0.0', () => {
+  console.log(`\n  🎬 CineSync signaling server running on http://0.0.0.0:${PORT}\n`)
 })

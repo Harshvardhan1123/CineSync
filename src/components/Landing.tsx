@@ -19,6 +19,7 @@ import {
   WifiOff,
 } from 'lucide-react'
 import { Brand } from './Brand'
+import { LandingSlideshow } from './LandingSlideshow'
 import { useParty } from '../PartyContext'
 import { cn, getRoomFromUrl, sanitizeCode } from '../lib/utils'
 
@@ -92,6 +93,7 @@ export function Landing() {
     <div className="relative min-h-screen overflow-hidden bg-ink-950 text-ink-100">
       {/* Ambient background */}
       <div className="pointer-events-none absolute inset-0">
+        <LandingSlideshow />
         <div className="absolute -left-48 -top-48 h-[560px] w-[560px] rounded-full bg-brand-600/25 blur-[130px]" />
         <div className="absolute -right-24 top-1/4 h-[460px] w-[460px] rounded-full bg-cyan-500/10 blur-[130px]" />
         <div className="absolute bottom-0 left-1/3 h-[360px] w-[700px] -translate-x-1/2 rounded-full bg-brand-900/30 blur-[120px]" />
